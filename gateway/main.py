@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from gateway.llm import call_gemini
+from gateway.sanitizer import sanitize_prompt
 
 app = FastAPI(
     title="Smart AI Middleman - Gateway",
@@ -45,17 +46,26 @@ def health_check() -> dict[str, str]:
 @app.post("/v1/chat", response_model=ChatResponse)
 def chat_endpoint(request: ChatRequest) -> ChatResponse:
     """
-    Step 1: Forward the prompt directly to the Gemini LLM and return
-    the response formatted according to CONTRACT.md.
+    Step 1 + Step 2:
+      1. Keep the original prompt and sanitize it (remove fillers, collapse spaces).
+      2. Forward the sanitized prompt to the Gemini LLM.
+      3. Return the response formatted according to CONTRACT.md.
     """
     start_time = time.perf_counter()
 
-    # In Step 1, every request is treated as a cache 'miss' and routed to 'small'
+    # Keep both original and sanitized prompts (both are logged to SQLite in Step 7)
+    original_prompt = request.prompt
+    cleaned_prompt = sanitize_prompt(original_prompt)
+
+    # Estimate tokens saved by prompt sanitization (word-delta approximation)
+    compression_saved = max(0, len(original_prompt.split()) - len(cleaned_prompt.split()))
+
+    # Until Step 6 (complexity router), default to 'small' model tier
     model_tier = "small"
 
     try:
         response_text, input_tokens, output_tokens = call_gemini(
-            prompt=request.prompt,
+            prompt=cleaned_prompt,
             model_tier=model_tier,
         )
     except Exception as exc:
@@ -70,5 +80,5 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
         latency_ms=latency_ms,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        tokens_saved=0,
+        tokens_saved=compression_saved,
     )
