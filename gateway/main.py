@@ -5,6 +5,7 @@ Implements the HTTP contract defined in CONTRACT.md:
   - POST /v1/chat
 """
 
+import logging
 import time
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -12,12 +13,15 @@ from pydantic import BaseModel, Field
 from gateway.config import SIMILARITY_THRESHOLD
 from gateway.exact_cache import get_exact_cache, set_exact_cache
 from gateway.llm import LLMUnavailableError, call_gemini, is_retryable_error
+from gateway.safe_cache_guard import is_safe_to_reuse
 from gateway.sanitizer import sanitize_prompt
 from gateway.semantic_cache import (
     embed_prompt,
     search_semantic_cache,
     store_semantic_cache,
 )
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Smart AI Middleman - Gateway",
@@ -36,7 +40,6 @@ class ChatResponse(BaseModel):
     response: str
     cache_result: str   # 'exact_hit' | 'semantic_hit' | 'rejected_hit' | 'miss'
     model_used: str     # 'small' | 'flagship' | 'none'
-    similarity: float | None = None
     latency_ms: int
     input_tokens: int
     output_tokens: int
@@ -78,14 +81,13 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
             response=cached_entry["response"],
             cache_result="exact_hit",
             model_used="none",
-            similarity=1.0,
             latency_ms=latency_ms,
             input_tokens=0,
             output_tokens=0,
             tokens_saved=cached_entry["tokens_used"],
         )
 
-    # Step 4: On exact miss, embed prompt and search ChromaDB semantic cache
+    # Step 4 & Step 5: On exact miss, embed prompt, search ChromaDB, and verify with Safe Cache Guard
     prompt_embedding = embed_prompt(cleaned_prompt)
     semantic_lookup = search_semantic_cache(
         sanitized_prompt=cleaned_prompt,
@@ -93,16 +95,25 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
         embedding=prompt_embedding,
     )
     if semantic_lookup["hit"] and semantic_lookup["response"] is not None:
-        latency_ms = int((time.perf_counter() - start_time) * 1000)
-        return ChatResponse(
-            response=semantic_lookup["response"],
-            cache_result="semantic_hit",
-            model_used="none",
-            similarity=semantic_lookup["similarity"],
-            latency_ms=latency_ms,
-            input_tokens=0,
-            output_tokens=0,
-            tokens_saved=semantic_lookup["tokens_used"],
+        matched_prompt = semantic_lookup["matched_prompt"] or ""
+        allowed, guard_reason = is_safe_to_reuse(cleaned_prompt, matched_prompt)
+        if allowed:
+            latency_ms = int((time.perf_counter() - start_time) * 1000)
+            return ChatResponse(
+                response=semantic_lookup["response"],
+                cache_result="semantic_hit",
+                model_used="none",
+                latency_ms=latency_ms,
+                input_tokens=0,
+                output_tokens=0,
+                tokens_saved=semantic_lookup["tokens_used"],
+            )
+        logger.info(
+            "Safe Cache Guard rejected semantic hit (similarity=%.4f): %s | new=%r | cached=%r",
+            semantic_lookup["similarity"],
+            guard_reason,
+            cleaned_prompt,
+            matched_prompt,
         )
 
     # Estimate tokens saved by prompt sanitization on a cache miss
@@ -147,7 +158,6 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
         response=response_text,
         cache_result="miss",
         model_used=model_tier,
-        similarity=semantic_lookup["similarity"],
         latency_ms=latency_ms,
         input_tokens=input_tokens,
         output_tokens=output_tokens,

@@ -79,7 +79,6 @@ def test_chat_endpoint_semantic_hit_and_miss_without_calling_gemini(monkeypatch)
     data1 = resp1.json()
     assert data1["cache_result"] == "miss"
     assert data1["model_used"] == "small"
-    assert data1["similarity"] == 0.0
     assert len(llm_calls) == 1
 
     # 2. Paraphrased prompt (not an exact match) -> semantic_hit from ChromaDB
@@ -92,7 +91,6 @@ def test_chat_endpoint_semantic_hit_and_miss_without_calling_gemini(monkeypatch)
     assert data2["response"] == data1["response"]
     assert data2["cache_result"] == "semantic_hit"
     assert data2["model_used"] == "none"
-    assert data2["similarity"] >= SIMILARITY_THRESHOLD
     assert data2["input_tokens"] == 0
     assert data2["output_tokens"] == 0
     assert data2["tokens_saved"] == 35  # 12 + 23 tokens from original call
@@ -107,5 +105,4 @@ def test_chat_endpoint_semantic_hit_and_miss_without_calling_gemini(monkeypatch)
     data3 = resp3.json()
     assert data3["cache_result"] == "miss"
     assert data3["model_used"] == "small"
-    assert data3["similarity"] < SIMILARITY_THRESHOLD
     assert len(llm_calls) == 2
