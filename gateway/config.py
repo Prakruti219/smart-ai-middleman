@@ -33,11 +33,13 @@ CHROMA_PERSIST_DIR: Path = ROOT_DIR / os.getenv("CHROMA_PERSIST_DIR", "data/chro
 # Embedding model name (used in Step 4)
 EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
 
-# Per-category cosine similarity thresholds (used in Step 4)
-# General/FAQ prompts use a looser threshold; numeric and account-action prompts use a stricter one.
+# Cosine similarity threshold (Step 4 starts with 0.80 for everything)
+SIMILARITY_THRESHOLD: float = 0.80
+
+# Per-category cosine similarity thresholds (start with 0.80 for everything in Step 4)
 CATEGORY_THRESHOLDS: dict[str, float] = {
     "faq": 0.80,
-    "general": 0.82,
-    "numeric": 0.92,
-    "action": 0.90,
+    "general": 0.80,
+    "numeric": 0.80,
+    "action": 0.80,
 }

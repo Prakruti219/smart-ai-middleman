@@ -9,9 +9,15 @@ import time
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from gateway.config import SIMILARITY_THRESHOLD
 from gateway.exact_cache import get_exact_cache, set_exact_cache
 from gateway.llm import LLMUnavailableError, call_gemini, is_retryable_error
 from gateway.sanitizer import sanitize_prompt
+from gateway.semantic_cache import (
+    embed_prompt,
+    search_semantic_cache,
+    store_semantic_cache,
+)
 
 app = FastAPI(
     title="Smart AI Middleman - Gateway",
@@ -30,6 +36,7 @@ class ChatResponse(BaseModel):
     response: str
     cache_result: str   # 'exact_hit' | 'semantic_hit' | 'rejected_hit' | 'miss'
     model_used: str     # 'small' | 'flagship' | 'none'
+    similarity: float | None = None
     latency_ms: int
     input_tokens: int
     output_tokens: int
@@ -47,12 +54,15 @@ def health_check() -> dict[str, str]:
 @app.post("/v1/chat", response_model=ChatResponse)
 def chat_endpoint(request: ChatRequest) -> ChatResponse:
     """
-    Step 1 -> Step 2 -> Step 3:
+    Step 1 -> Step 2 -> Step 3 -> Step 4:
       1. Sanitize the incoming prompt (remove fillers, collapse whitespace).
       2. Check the in-memory exact-match cache (keyed by lowercased sanitized prompt).
-         - On a hit: return immediately with cache_result='exact_hit', model_used='none',
-           output_tokens=0, and tokens_saved equal to the original call's tokens.
-      3. On a miss: call the Gemini LLM, store the result in the exact cache, and return.
+         - On a hit: return immediately with cache_result='exact_hit', model_used='none'.
+      3. On an exact miss: embed the sanitized prompt and search ChromaDB for the closest prompt.
+         - If cosine similarity >= threshold from config (0.80): return stored response with
+           cache_result='semantic_hit', model_used='none', and similarity score.
+      4. On a semantic miss: call the Gemini LLM, store in both exact and semantic caches,
+         and return with cache_result='miss' and similarity score.
     """
     start_time = time.perf_counter()
 
@@ -68,10 +78,31 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
             response=cached_entry["response"],
             cache_result="exact_hit",
             model_used="none",
+            similarity=1.0,
             latency_ms=latency_ms,
             input_tokens=0,
             output_tokens=0,
             tokens_saved=cached_entry["tokens_used"],
+        )
+
+    # Step 4: On exact miss, embed prompt and search ChromaDB semantic cache
+    prompt_embedding = embed_prompt(cleaned_prompt)
+    semantic_lookup = search_semantic_cache(
+        sanitized_prompt=cleaned_prompt,
+        threshold=SIMILARITY_THRESHOLD,
+        embedding=prompt_embedding,
+    )
+    if semantic_lookup["hit"] and semantic_lookup["response"] is not None:
+        latency_ms = int((time.perf_counter() - start_time) * 1000)
+        return ChatResponse(
+            response=semantic_lookup["response"],
+            cache_result="semantic_hit",
+            model_used="none",
+            similarity=semantic_lookup["similarity"],
+            latency_ms=latency_ms,
+            input_tokens=0,
+            output_tokens=0,
+            tokens_saved=semantic_lookup["tokens_used"],
         )
 
     # Estimate tokens saved by prompt sanitization on a cache miss
@@ -95,12 +126,19 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
             ) from exc
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    # Store result in exact-match cache for future identical/sanitized requests
+    # Store result in exact-match cache and ChromaDB semantic cache
     set_exact_cache(
         sanitized_prompt=cleaned_prompt,
         response=response_text,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
+    )
+    store_semantic_cache(
+        sanitized_prompt=cleaned_prompt,
+        response=response_text,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        embedding=prompt_embedding,
     )
 
     latency_ms = int((time.perf_counter() - start_time) * 1000)
@@ -109,6 +147,7 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
         response=response_text,
         cache_result="miss",
         model_used=model_tier,
+        similarity=semantic_lookup["similarity"],
         latency_ms=latency_ms,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
