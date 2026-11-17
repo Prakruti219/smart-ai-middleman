@@ -19,6 +19,8 @@ GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
 # Defined in one place here (and optionally overridable via .env)
 SMALL_MODEL_NAME: str = os.getenv("SMALL_MODEL_NAME", "gemini-3.5-flash-lite")
 FLAGSHIP_MODEL_NAME: str = os.getenv("FLAGSHIP_MODEL_NAME", "gemini-3.5-flash")
+SMALL_MODEL: str = SMALL_MODEL_NAME
+FLAGSHIP_MODEL: str = FLAGSHIP_MODEL_NAME
 
 MODEL_TIERS: dict[str, str] = {
     "small": SMALL_MODEL_NAME,
@@ -43,3 +45,38 @@ CATEGORY_THRESHOLDS: dict[str, float] = {
     "numeric": 0.80,
     "action": 0.80,
 }
+
+# Step 6: Complexity router configuration (word limit and signal keyword lists)
+ROUTER_WORD_COUNT_LIMIT: int = 60
+
+ROUTER_REASONING_KEYWORDS: tuple[str, ...] = (
+    "explain why",
+    "analyze",
+    "compare",
+    "design",
+    "architecture",
+    "step by step",
+    "prove",
+    "debug",
+    "optimize",
+    "trade-offs",
+    "tradeoffs",
+    "write code",
+    "implement",
+)
+
+ROUTER_CODE_SIGNALS: tuple[str, ...] = (
+    "```",
+    "def ",
+    "class ",
+    "select ",
+    "traceback (most recent call last)",
+)
+
+ROUTER_SIMPLE_KEYWORDS: tuple[str, ...] = (
+    "what is",
+    "who is",
+    "define",
+    "capital of",
+    "translate",
+)

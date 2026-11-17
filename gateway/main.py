@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from gateway.config import SIMILARITY_THRESHOLD
 from gateway.exact_cache import get_exact_cache, set_exact_cache
 from gateway.llm import LLMUnavailableError, call_gemini, is_retryable_error
+from gateway.router import classify_complexity
 from gateway.safe_cache_guard import is_safe_to_reuse
 from gateway.sanitizer import sanitize_prompt
 from gateway.semantic_cache import (
@@ -119,8 +120,14 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
     # Estimate tokens saved by prompt sanitization on a cache miss
     compression_saved = max(0, len(original_prompt.split()) - len(cleaned_prompt.split()))
 
-    # Until Step 6 (complexity router), default to 'small' model tier
-    model_tier = "small"
+    # Step 6: Classify prompt complexity to choose 'small' or 'flagship' model tier
+    model_tier, routing_reason = classify_complexity(cleaned_prompt)
+    logger.info(
+        "Complexity router selected model_tier=%r: %s | prompt=%r",
+        model_tier,
+        routing_reason,
+        cleaned_prompt,
+    )
 
     try:
         response_text, input_tokens, output_tokens = call_gemini(
