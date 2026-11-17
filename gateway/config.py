@@ -29,6 +29,7 @@ MODEL_TIERS: dict[str, str] = {
 
 # Storage paths (shared/schema.sql and runtime data/ directory)
 SQLITE_DB_PATH: Path = ROOT_DIR / os.getenv("SQLITE_DB_PATH", "data/gateway.db")
+DB_PATH: Path = SQLITE_DB_PATH
 SCHEMA_SQL_PATH: Path = ROOT_DIR / "shared" / "schema.sql"
 CHROMA_PERSIST_DIR: Path = ROOT_DIR / os.getenv("CHROMA_PERSIST_DIR", "data/chroma")
 

@@ -5,6 +5,7 @@ Implements the HTTP contract defined in CONTRACT.md:
   - POST /v1/chat
 """
 
+from contextlib import asynccontextmanager
 import logging
 import time
 from fastapi import FastAPI, HTTPException
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from gateway.config import SIMILARITY_THRESHOLD
 from gateway.exact_cache import get_exact_cache, set_exact_cache
 from gateway.llm import LLMUnavailableError, call_gemini, is_retryable_error
+from gateway.request_logger import init_db, log_request
 from gateway.router import classify_complexity
 from gateway.safe_cache_guard import is_safe_to_reuse
 from gateway.sanitizer import sanitize_prompt
@@ -24,10 +26,19 @@ from gateway.semantic_cache import (
 
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize the SQLite database folder and requests_log table on startup."""
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="Smart AI Middleman - Gateway",
     description="LLM proxy with verified semantic cache and Safe Cache Guard",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -78,6 +89,22 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
     cached_entry = get_exact_cache(cleaned_prompt)
     if cached_entry is not None:
         latency_ms = int((time.perf_counter() - start_time) * 1000)
+        try:
+            log_request(
+                prompt=original_prompt,
+                prompt_compressed=cleaned_prompt,
+                response=cached_entry["response"],
+                cache_result="exact_hit",
+                similarity=None,
+                guard_reason=None,
+                model_used="none",
+                input_tokens=0,
+                output_tokens=0,
+                tokens_saved=cached_entry["tokens_used"],
+                latency_ms=latency_ms,
+            )
+        except Exception:
+            logger.exception("Unexpected error in log_request for exact_hit")
         return ChatResponse(
             response=cached_entry["response"],
             cache_result="exact_hit",
@@ -95,11 +122,28 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
         threshold=SIMILARITY_THRESHOLD,
         embedding=prompt_embedding,
     )
+    rejected_guard_reason: str | None = None
     if semantic_lookup["hit"] and semantic_lookup["response"] is not None:
         matched_prompt = semantic_lookup["matched_prompt"] or ""
         allowed, guard_reason = is_safe_to_reuse(cleaned_prompt, matched_prompt)
         if allowed:
             latency_ms = int((time.perf_counter() - start_time) * 1000)
+            try:
+                log_request(
+                    prompt=original_prompt,
+                    prompt_compressed=cleaned_prompt,
+                    response=semantic_lookup["response"],
+                    cache_result="semantic_hit",
+                    similarity=semantic_lookup["similarity"],
+                    guard_reason=None,
+                    model_used="none",
+                    input_tokens=0,
+                    output_tokens=0,
+                    tokens_saved=semantic_lookup["tokens_used"],
+                    latency_ms=latency_ms,
+                )
+            except Exception:
+                logger.exception("Unexpected error in log_request for semantic_hit")
             return ChatResponse(
                 response=semantic_lookup["response"],
                 cache_result="semantic_hit",
@@ -109,6 +153,7 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
                 output_tokens=0,
                 tokens_saved=semantic_lookup["tokens_used"],
             )
+        rejected_guard_reason = guard_reason
         logger.info(
             "Safe Cache Guard rejected semantic hit (similarity=%.4f): %s | new=%r | cached=%r",
             semantic_lookup["similarity"],
@@ -160,6 +205,23 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
     )
 
     latency_ms = int((time.perf_counter() - start_time) * 1000)
+
+    try:
+        log_request(
+            prompt=original_prompt,
+            prompt_compressed=cleaned_prompt,
+            response=response_text,
+            cache_result="miss",
+            similarity=semantic_lookup["similarity"],
+            guard_reason=rejected_guard_reason,
+            model_used=model_tier,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            tokens_saved=compression_saved,
+            latency_ms=latency_ms,
+        )
+    except Exception:
+        logger.exception("Unexpected error in log_request for miss")
 
     return ChatResponse(
         response=response_text,
