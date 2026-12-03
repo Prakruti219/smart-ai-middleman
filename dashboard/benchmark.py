@@ -204,7 +204,7 @@ def check_gateway_health(health_url: str) -> bool:
 
 def post_prompt(chat_url: str, prompt: str) -> dict:
     """Send a prompt to POST /v1/chat and return the parsed JSON response."""
-    res = requests.post(chat_url, json={"prompt": prompt}, timeout=30)
+    res = requests.post(chat_url, json={"prompt": prompt}, timeout=180)
     res.raise_for_status()
     return res.json()
 

@@ -1,5 +1,5 @@
 """
-Step 5: Safe Cache Guard.
+Step 5 & Step 48: Safe Cache Guard.
 
 Validates whether a high-similarity semantic cache candidate is safe to reuse
 for the incoming prompt. Rejects semantic hits when:
@@ -7,9 +7,16 @@ for the incoming prompt. Rejects semantic hits when:
   2. The set of numbers differs (including comma-formatted numbers like 1,000 and decimals).
   3. Dates differ (e.g. 12 Dec vs 15 Dec, 2025-01-05, 5/1/2026).
   4. Currency amounts differ (₹, Rs, $, USD, INR).
+  5. Opposite-meaning words differ (e.g. enable/disable, pause/cancel, upgrade/downgrade).
+  6. Plan names differ (e.g. starter, pro, enterprise, free, basic, premium, team).
 """
 
 import re
+
+from gateway.config import OPPOSITE_WORD_PAIRS, PLAN_NAMES
+
+# Lowercase whole-word extractor for opposite-meaning words and plan names
+_WORD_PATTERN = re.compile(r"\b[a-z]+\b")
 
 # 1. Negation patterns: standalone negation words and any word ending with n't
 _NEGATION_PATTERN = re.compile(
@@ -111,6 +118,44 @@ def _extract_numbers(text: str) -> set[str]:
     return {_normalize_number(m.group(0)) for m in _NUMBER_PATTERN.finditer(text)}
 
 
+def _extract_words(text: str) -> set[str]:
+    """Extract lowercase whole words from a prompt."""
+    return set(_WORD_PATTERN.findall(text.lower()))
+
+
+def _find_opposite_word_conflict(
+    new_words: set[str],
+    cached_words: set[str],
+) -> tuple[str, str] | None:
+    """
+    Return the conflicting (word_a, word_b) pair if one prompt contains a word
+    from one side of an opposite pair and the other prompt contains the opposite
+    side (and not the same side). Otherwise return None.
+    """
+    for raw_a, raw_b in OPPOSITE_WORD_PAIRS:
+        a = raw_a.lower()
+        b = raw_b.lower()
+        new_has_a = a in new_words
+        new_has_b = b in new_words
+        cached_has_a = a in cached_words
+        cached_has_b = b in cached_words
+
+        if (
+            (new_has_a and cached_has_b and not cached_has_a)
+            or (cached_has_a and new_has_b and not new_has_a)
+            or (new_has_b and cached_has_a and not cached_has_b)
+            or (cached_has_b and new_has_a and not new_has_b)
+        ):
+            return (a, b)
+    return None
+
+
+def _extract_plan_names(words: set[str]) -> set[str]:
+    """Return the set of configured plan names present as whole words."""
+    plan_set = {name.lower() for name in PLAN_NAMES}
+    return words & plan_set
+
+
 def is_safe_to_reuse(new_prompt: str, cached_prompt: str) -> tuple[bool, str]:
     """
     Determine whether a cached semantic match is safe to reuse for `new_prompt`.
@@ -137,5 +182,21 @@ def is_safe_to_reuse(new_prompt: str, cached_prompt: str) -> tuple[bool, str]:
     # 4. Check numeric set differences
     if _extract_numbers(new_prompt) != _extract_numbers(cached_prompt):
         return False, "Number mismatch between new prompt and cached prompt"
+
+    new_words = _extract_words(new_prompt)
+    cached_words = _extract_words(cached_prompt)
+
+    # 5. Check opposite-meaning words (whole-word, lowercase)
+    opposite_conflict = _find_opposite_word_conflict(new_words, cached_words)
+    if opposite_conflict is not None:
+        word_a, word_b = opposite_conflict
+        return (
+            False,
+            f"Opposite-meaning word mismatch ({word_a}/{word_b}) between new prompt and cached prompt",
+        )
+
+    # 6. Check plan names (whole-word, lowercase)
+    if _extract_plan_names(new_words) != _extract_plan_names(cached_words):
+        return False, "Plan name mismatch between new prompt and cached prompt"
 
     return True, "Safe to reuse"

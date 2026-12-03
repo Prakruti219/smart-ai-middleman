@@ -129,3 +129,67 @@ def test_endpoint_guard_rejection_becomes_miss(monkeypatch, caplog):
     assert data2["response"] == "Executed: transfer 5000 to my savings account"
     assert len(llm_calls) == 2
     assert any("Safe Cache Guard rejected semantic hit" in rec.message for rec in caplog.records)
+
+
+def test_rejects_plan_name_differences():
+    """Different plan names (Pro vs Enterprise, Starter vs Enterprise) -> rejected."""
+    allowed1, reason1 = is_safe_to_reuse(
+        "What are the API rate limits for the Pro plan?",
+        "What are the API rate limits for the Enterprise plan?",
+    )
+    assert allowed1 is False
+    assert "plan" in reason1.lower()
+
+    allowed2, reason2 = is_safe_to_reuse(
+        "Does the Starter plan include SAML single sign-on?",
+        "Does the Enterprise plan include SAML single sign-on?",
+    )
+    assert allowed2 is False
+    assert "plan" in reason2.lower()
+
+
+def test_rejects_opposite_meaning_word_pairs():
+    """Opposite-meaning word pairs (pause/cancel, enable/disable, upgrade/downgrade, benefits/risks+drawbacks) -> rejected."""
+    allowed1, reason1 = is_safe_to_reuse(
+        "Pause my subscription until next month.",
+        "Cancel my subscription immediately.",
+    )
+    assert allowed1 is False
+    assert "opposite" in reason1.lower()
+
+    allowed2, reason2 = is_safe_to_reuse(
+        "Enable two-factor authentication for my workspace.",
+        "Disable two-factor authentication for my workspace.",
+    )
+    assert allowed2 is False
+    assert "opposite" in reason2.lower()
+
+    allowed3, reason3 = is_safe_to_reuse(
+        "Upgrade our workspace plan from Starter to Pro.",
+        "Downgrade our workspace plan from Pro to Starter.",
+    )
+    assert allowed3 is False
+    assert "opposite" in reason3.lower()
+
+    allowed4, reason4 = is_safe_to_reuse(
+        "List the main benefits of semantic caching.",
+        "List the main risks and drawbacks of semantic caching.",
+    )
+    assert allowed4 is False
+    assert "opposite" in reason4.lower()
+
+
+def test_allows_safe_paraphrases_password_and_api_key():
+    """Safe paraphrases without opposite words or differing plan names -> allowed."""
+    allowed1, _ = is_safe_to_reuse(
+        "How do I reset my account password?",
+        "I forgot my password, how can I reset it?",
+    )
+    assert allowed1 is True
+
+    allowed2, _ = is_safe_to_reuse(
+        "Create a read-only API key named analytics-prod.",
+        "Generate a new read-only API key called analytics-prod.",
+    )
+    assert allowed2 is True
+

@@ -205,13 +205,14 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
     )
 
     latency_ms = int((time.perf_counter() - start_time) * 1000)
+    logged_cache_result = "rejected_hit" if rejected_guard_reason else "miss"
 
     try:
         log_request(
             prompt=original_prompt,
             prompt_compressed=cleaned_prompt,
             response=response_text,
-            cache_result="miss",
+            cache_result=logged_cache_result,
             similarity=semantic_lookup["similarity"],
             guard_reason=rejected_guard_reason,
             model_used=model_tier,
@@ -221,7 +222,7 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
             latency_ms=latency_ms,
         )
     except Exception:
-        logger.exception("Unexpected error in log_request for miss")
+        logger.exception("Unexpected error in log_request for %s", logged_cache_result)
 
     return ChatResponse(
         response=response_text,

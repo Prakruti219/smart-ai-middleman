@@ -81,3 +81,28 @@ ROUTER_SIMPLE_KEYWORDS: tuple[str, ...] = (
     "capital of",
     "translate",
 )
+
+# Step 48: Safe Cache Guard opposite-meaning word pairs and plan names
+OPPOSITE_WORD_PAIRS: tuple[tuple[str, str], ...] = (
+    ("enable", "disable"),
+    ("pause", "cancel"),
+    ("upgrade", "downgrade"),
+    ("create", "delete"),
+    ("add", "remove"),
+    ("increase", "decrease"),
+    ("start", "stop"),
+    ("open", "close"),
+    ("allow", "block"),
+    ("benefits", "risks"),
+    ("benefits", "drawbacks"),
+)
+
+PLAN_NAMES: tuple[str, ...] = (
+    "starter",
+    "pro",
+    "enterprise",
+    "free",
+    "basic",
+    "premium",
+    "team",
+)
