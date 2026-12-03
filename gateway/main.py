@@ -226,7 +226,7 @@ def chat_endpoint(request: ChatRequest) -> ChatResponse:
 
     return ChatResponse(
         response=response_text,
-        cache_result="miss",
+        cache_result=logged_cache_result,
         model_used=model_tier,
         latency_ms=latency_ms,
         input_tokens=input_tokens,

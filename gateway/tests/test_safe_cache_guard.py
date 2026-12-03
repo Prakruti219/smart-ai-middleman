@@ -94,7 +94,7 @@ def test_endpoint_guard_rejection_becomes_miss(monkeypatch, caplog):
     When ChromaDB finds a semantic candidate above the 0.80 threshold,
     if Safe Cache Guard rejects it (e.g., 'transfer 500 to savings' vs 'transfer 5000 to savings'),
     POST /v1/chat logs the rejection reason, calls the LLM, stores the new result,
-    and returns cache_result == 'miss'.
+    and returns cache_result == 'rejected_hit'.
     """
     llm_calls: list[str] = []
 
@@ -116,7 +116,7 @@ def test_endpoint_guard_rejection_becomes_miss(monkeypatch, caplog):
 
     # 2. Send a highly similar prompt where only the number differs (500 vs 5000).
     #    Cosine similarity is well above 0.80, so ChromaDB returns a candidate hit,
-    #    but Safe Cache Guard rejects it -> endpoint treats it as a 'miss' and calls LLM.
+    #    but Safe Cache Guard rejects it -> endpoint returns 'rejected_hit' and calls LLM.
     with caplog.at_level(logging.INFO, logger="gateway.main"):
         resp2 = client.post(
             "/v1/chat",
@@ -125,7 +125,7 @@ def test_endpoint_guard_rejection_becomes_miss(monkeypatch, caplog):
 
     assert resp2.status_code == 200
     data2 = resp2.json()
-    assert data2["cache_result"] == "miss"
+    assert data2["cache_result"] == "rejected_hit"
     assert data2["response"] == "Executed: transfer 5000 to my savings account"
     assert len(llm_calls) == 2
     assert any("Safe Cache Guard rejected semantic hit" in rec.message for rec in caplog.records)
