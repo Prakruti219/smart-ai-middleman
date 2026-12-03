@@ -88,6 +88,26 @@ def render_overview_tab(df) -> None:
     else:
         st.dataframe(rejected_df, use_container_width=True, hide_index=True)
 
+    st.divider()
+
+    # Benchmark evaluation metrics populated by dashboard/benchmark.py.
+    st.subheader("Benchmark: Safe Cache Guard Accuracy")
+    checked_df = df[df["was_false_hit"].notna()]
+    if checked_df.empty:
+        st.info(
+            "No benchmark evaluation data yet (`was_false_hit` is empty). "
+            "Run `python dashboard/benchmark.py --live` to evaluate Safe Cache Guard accuracy."
+        )
+    else:
+        hits_checked = int(len(checked_df))
+        false_hits = int((checked_df["was_false_hit"] == 1).sum())
+        false_hit_rate = false_hits / hits_checked if hits_checked > 0 else 0.0
+
+        b1, b2, b3 = st.columns(3)
+        b1.metric("Hits Checked", f"{hits_checked:,}")
+        b2.metric("False Hits", f"{false_hits:,}")
+        b3.metric("False Hit Rate", f"{false_hit_rate:.1%}")
+
 
 def render_recommendations_tab(df) -> None:
     """Compute and display simple rule-based waste reduction tips from logged traffic."""
