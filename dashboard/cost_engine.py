@@ -10,8 +10,8 @@ DEFAULT_DB_PATH = REPO_ROOT / "data" / "gateway.db"
 
 # Prices in USD per 1 million tokens (placeholder values; edit as needed).
 PRICES = {
-    "small": {"input": 0.15, "output": 0.60},
-    "flagship": {"input": 2.50, "output": 10.00},
+    "small": {"input": 0.30, "output": 2.50},
+    "flagship": {"input": 1.50, "output": 9.00},
     "none": {"input": 0.0, "output": 0.0},
 }
 

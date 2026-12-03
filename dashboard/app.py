@@ -44,7 +44,7 @@ def render_overview_tab(df) -> None:
     col1.metric("Total Requests", f"{summary['total_requests']:,}")
     col2.metric("Cache Hit Rate", f"{summary['cache_hit_rate']:.1%}")
     col3.metric("Total Cost (USD)", f"${summary['total_cost_usd']:.4f}")
-    col4.metric("Total Savings (USD)", f"${summary['total_savings_usd']:.4f}")
+    col4.metric("Estimated Savings (USD)", f"${summary['total_savings_usd']:.4f}")
     col5.metric("Avg Latency", f"{avg_latency_ms:.1f} ms")
 
     st.divider()
